@@ -1,0 +1,49 @@
+name: Build Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    container:
+      image: barichello/godot-ci:4.3
+    env:
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /root/app.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: app
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: password123
+      GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /root/app.keystore
+      GODOT_ANDROID_KEYSTORE_RELEASE_USER: app
+      GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: password123
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create signing keystore
+        run: |
+          keytool -keyalg RSA -genkeypair -alias app -keypass password123 \
+            -keystore /root/app.keystore -storepass password123 \
+            -dname "CN=MiniStrike,O=Dev,C=US" -validity 9999 -deststoretype pkcs12
+
+      - name: Import project
+        run: godot --headless --import || true
+
+      - name: Build APK
+        run: |
+          mkdir -p build
+          godot --headless --export-debug "Android APK" build/MiniStrike.apk
+
+      - name: Build AAB
+        continue-on-error: true
+        run: |
+          mkdir -p android/build
+          unzip -q /root/.local/share/godot/export_templates/4.3.stable/android_source.zip -d android/build
+          echo "4.3.stable" > android/.build_version
+          touch android/build/.gdignore
+          godot --headless --export-release "Android AAB" build/MiniStrike.aab
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiniStrike-android
+          path: build/
