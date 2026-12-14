@@ -48,7 +48,7 @@ jobs:
         run: |
           keytool -keyalg RSA -genkeypair -alias app -keypass password123 \
             -keystore /home/runner/app.keystore -storepass password123 \
-            -dname "CN=MiniStrike,O=Dev,C=US" -validity 9999 -deststoretype pkcs12
+            -dname "CN=WarForAll,O=Dev,C=US" -validity 9999 -deststoretype pkcs12
           mkdir -p ~/.config/godot
           cat > ~/.config/godot/editor_settings-4.tres << EOF
           [gd_resource type="EditorSettings" format=3]
@@ -62,13 +62,24 @@ jobs:
           EOF
           cat ~/.config/godot/editor_settings-4.tres
 
+      - name: Make sure texture setting exists
+        run: |
+          if ! grep -q "import_etc2_astc" project.godot; then
+            if grep -q "^\[rendering\]" project.godot; then
+              sed -i '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' project.godot
+            else
+              printf '\n[rendering]\ntextures/vram_compression/import_etc2_astc=true\n' >> project.godot
+            fi
+          fi
+          cat project.godot
+
       - name: Import project
         run: godot --headless --import || true
 
       - name: Build APK
         run: |
           mkdir -p build
-          godot --headless --export-debug "Android APK" build/MiniStrike.apk
+          godot --headless --verbose --export-debug "Android APK" build/WarForAll.apk
 
       - name: Build AAB
         continue-on-error: true
@@ -77,9 +88,9 @@ jobs:
           unzip -q ~/.local/share/godot/export_templates/4.3.stable/android_source.zip -d android/build
           echo "4.3.stable" > android/.build_version
           touch android/build/.gdignore
-          godot --headless --export-release "Android AAB" build/MiniStrike.aab
+          godot --headless --export-release "Android AAB" build/WarForAll.aab
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MiniStrike-android
+          name: WarForAll-android
           path: build/
