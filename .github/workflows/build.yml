@@ -8,48 +8,58 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    container:
-      image: barichello/godot-ci:4.3
     env:
-      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /root/app.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/app.keystore
       GODOT_ANDROID_KEYSTORE_DEBUG_USER: app
       GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: password123
-      GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /root/app.keystore
+      GODOT_ANDROID_KEYSTORE_RELEASE_PATH: /home/runner/app.keystore
       GODOT_ANDROID_KEYSTORE_RELEASE_USER: app
       GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: password123
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Godot paths
-        run: |
-          mkdir -p ~/.local/share/godot ~/.config/godot
-          cp -r /root/.local/share/godot/. ~/.local/share/godot/
-          cp -r /root/.config/godot/. ~/.config/godot/
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
 
-      - name: Install Android SDK parts and set paths
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android parts
         run: |
-          SDK=${ANDROID_HOME:-/usr/lib/android-sdk}
-          echo "SDK path: $SDK"
-          ls $SDK
-          yes | $SDK/cmdline-tools/latest/bin/sdkmanager --sdk_root=$SDK --licenses > /dev/null || true
-          $SDK/cmdline-tools/latest/bin/sdkmanager --sdk_root=$SDK "build-tools;34.0.0" "platforms;android-34" || true
-          ls $SDK/build-tools
-          JAVA=$(dirname $(dirname $(readlink -f $(which javac))))
-          echo "Java path: $JAVA"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34" "cmdline-tools;latest" "cmake;3.10.2.4988404" "ndk;23.2.8568313"
+
+      - name: Install Godot and templates
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip
+          chmod +x Godot_v4.3-stable_linux.x86_64
+          sudo mv Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          mkdir -p ~/.local/share/godot/export_templates/4.3.stable
+          unzip -q Godot_v4.3-stable_export_templates.tpz -d tpl
+          mv tpl/templates/* ~/.local/share/godot/export_templates/4.3.stable/
+          ls ~/.local/share/godot/export_templates/4.3.stable | head -50
+
+      - name: Configure Godot and make keystore
+        run: |
+          keytool -keyalg RSA -genkeypair -alias app -keypass password123 \
+            -keystore /home/runner/app.keystore -storepass password123 \
+            -dname "CN=MiniStrike,O=Dev,C=US" -validity 9999 -deststoretype pkcs12
+          mkdir -p ~/.config/godot
           cat > ~/.config/godot/editor_settings-4.tres << EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
-          export/android/android_sdk_path = "$SDK"
-          export/android/java_sdk_path = "$JAVA"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "/home/runner/app.keystore"
+          export/android/debug_keystore_user = "app"
+          export/android/debug_keystore_pass = "password123"
           EOF
           cat ~/.config/godot/editor_settings-4.tres
-
-      - name: Create signing keystore
-        run: |
-          keytool -keyalg RSA -genkeypair -alias app -keypass password123 \
-            -keystore /root/app.keystore -storepass password123 \
-            -dname "CN=MiniStrike,O=Dev,C=US" -validity 9999 -deststoretype pkcs12
+          ls $ANDROID_HOME/build-tools
 
       - name: Import project
         run: godot --headless --import || true
@@ -57,13 +67,13 @@ jobs:
       - name: Build APK
         run: |
           mkdir -p build
-          godot --headless --verbose --export-debug "Android APK" build/MiniStrike.apk
+          godot --headless --export-debug "Android APK" build/MiniStrike.apk
 
       - name: Build AAB
         continue-on-error: true
         run: |
           mkdir -p android/build
-          unzip -q /root/.local/share/godot/export_templates/4.3.stable/android_source.zip -d android/build
+          unzip -q ~/.local/share/godot/export_templates/4.3.stable/android_source.zip -d android/build
           echo "4.3.stable" > android/.build_version
           touch android/build/.gdignore
           godot --headless --export-release "Android AAB" build/MiniStrike.aab
