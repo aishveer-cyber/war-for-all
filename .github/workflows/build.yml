@@ -20,6 +20,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup Godot paths
+        run: |
+          mkdir -p ~/.local/share/godot ~/.config/godot
+          cp -r /root/.local/share/godot/. ~/.local/share/godot/
+          cp -r /root/.config/godot/. ~/.config/godot/
+
       - name: Create signing keystore
         run: |
           keytool -keyalg RSA -genkeypair -alias app -keypass password123 \
